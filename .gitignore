@@ -1,0 +1,10 @@
+# Never commit private Codex transcripts or database backups.
+.DS_Store
+__pycache__/
+*.py[cod]
+*.sqlite
+*.sqlite-wal
+*.sqlite-shm
+sessions/
+migration-backups/
+windows-export/
