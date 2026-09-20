@@ -16,6 +16,7 @@ import datetime as dt
 import hashlib
 import json
 from pathlib import Path, PureWindowsPath
+import platform
 import shutil
 import sqlite3
 import subprocess
@@ -146,12 +147,38 @@ def read_rollout(path: Path) -> Rollout:
 
 
 def app_is_running() -> bool:
-    """Do not write while ChatGPT/Codex could have SQLite connections open."""
-    try:
-        found = subprocess.run(["pgrep", "-x", "ChatGPT"], capture_output=True, text=True)
-        return found.returncode == 0
-    except FileNotFoundError:
-        return False
+    """Do not write while the target machine's desktop app may hold SQLite locks."""
+    system = platform.system()
+    if system == "Windows":
+        try:
+            result = subprocess.run(
+                ["tasklist", "/FI", "IMAGENAME eq ChatGPT.exe", "/FO", "CSV", "/NH"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise MigrationError("cannot check whether ChatGPT is running on Windows; refusing to apply") from exc
+        if result.returncode != 0:
+            raise MigrationError("could not check whether ChatGPT is running; refusing to apply")
+        return "chatgpt.exe" in result.stdout.lower()
+    if system in {"Darwin", "Linux"}:
+        try:
+            # The executable is normally ChatGPT on macOS and may be lower-case
+            # on Linux distributions. Check both spellings without relying on
+            # the source platform.
+            result = subprocess.run(
+                ["pgrep", "-x", "-f", "^(ChatGPT|chatgpt)$"],
+                capture_output=True,
+                text=True,
+                check=False,
+            )
+        except FileNotFoundError as exc:
+            raise MigrationError(
+                f"cannot check whether ChatGPT is running on {system}; refusing to apply"
+            ) from exc
+        return result.returncode == 0
+    raise MigrationError(f"unsupported target operating system: {system}")
 
 
 def expected_schema(conn: sqlite3.Connection) -> None:
@@ -176,7 +203,7 @@ def expected_history_schema(conn: sqlite3.Connection) -> None:
 
 def readonly_connection(path: Path) -> sqlite3.Connection:
     # immutable=1 prevents SQLite from creating journal sidecars beside the
-    # Windows copies while they are used only as the migration source.
+    # source copies while they are used only as migration input.
     return sqlite3.connect(f"file:{path.resolve()}?mode=ro&immutable=1", uri=True)
 
 
@@ -184,8 +211,15 @@ def table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
     return [row[1] for row in conn.execute(f"PRAGMA table_info({table})")]
 
 
+def rollout_filename(stored_path: Any) -> str:
+    """Return a rollout filename from either Windows or POSIX stored paths."""
+    # PureWindowsPath accepts both backslashes and forward slashes, unlike the
+    # host-native Path parser when the source and target operating systems differ.
+    return PureWindowsPath(str(stored_path)).name
+
+
 def source_snapshot(state_path: Path, history_path: Path, target_state_path: Path, target_history_path: Path, rollouts: list[Rollout]) -> tuple[dict[str, dict[str, Any]], dict[str, tuple[list[str], list[tuple[Any, ...]]]]]:
-    """Read exact Windows thread/history rows, refusing any schema drift."""
+    """Read exact source thread/history rows, refusing any schema drift."""
     if not state_path.is_file() or not history_path.is_file():
         raise MigrationError("both --source-state and --source-history must name readable SQLite files")
     ids = tuple(r.session_id for r in rollouts)
@@ -198,19 +232,19 @@ def source_snapshot(state_path: Path, history_path: Path, target_state_path: Pat
         expected_schema(target_state)
         expected_history_schema(target_history)
         if table_columns(source_state, "threads") != table_columns(target_state, "threads"):
-            raise MigrationError("Windows and Mac thread schemas differ; refusing to guess a conversion")
+            raise MigrationError("source and target thread schemas differ; refusing to guess a conversion")
         for table in HISTORY_TABLES:
             if table_columns(source_history, table) != table_columns(target_history, table):
-                raise MigrationError(f"Windows and Mac {table} schemas differ; refusing to guess a conversion")
+                raise MigrationError(f"source and target {table} schemas differ; refusing to guess a conversion")
         cols = table_columns(source_state, "threads")
         rows = source_state.execute(f"SELECT * FROM threads WHERE id IN ({marks})", ids).fetchall()
         state_rows = {row[cols.index("id")]: dict(zip(cols, row)) for row in rows}
         missing = set(ids) - set(state_rows)
         if missing:
-            raise MigrationError("Windows state database lacks: " + ", ".join(sorted(missing)))
-        mismatched = [r.session_id for r in rollouts if PureWindowsPath(str(state_rows[r.session_id]["rollout_path"])).name != r.path.name]
+            raise MigrationError("source state database lacks: " + ", ".join(sorted(missing)))
+        mismatched = [r.session_id for r in rollouts if rollout_filename(state_rows[r.session_id]["rollout_path"]) != r.path.name]
         if mismatched:
-            raise MigrationError("selected rollout is not the Windows database's canonical transcript: " + ", ".join(mismatched))
+            raise MigrationError("selected rollout is not the source database's canonical transcript: " + ", ".join(mismatched))
         history: dict[str, tuple[list[str], list[tuple[Any, ...]]]] = {}
         sizes = {r.session_id: r.path.stat().st_size for r in rollouts}
         for table in HISTORY_TABLES:
@@ -220,10 +254,10 @@ def source_snapshot(state_path: Path, history_path: Path, target_state_path: Pat
         projection_cols, projection_rows = history["thread_history_projection_state"]
         offsets = {row[projection_cols.index("thread_id")]: row[projection_cols.index("next_rollout_byte_offset")] for row in projection_rows}
         if set(offsets) != set(ids):
-            raise MigrationError("Windows history projection is incomplete for at least one selected thread")
+            raise MigrationError("source history projection is incomplete for at least one selected thread")
         bad = [thread_id for thread_id, offset in offsets.items() if offset != sizes[thread_id]]
         if bad:
-            raise MigrationError("rollout bytes differ from the Windows history projection: " + ", ".join(bad))
+            raise MigrationError("rollout bytes differ from the source history projection: " + ", ".join(bad))
     return state_rows, history
 
 
@@ -317,8 +351,8 @@ def main() -> int:
     parser.add_argument("--session-dir", type=Path,
                         help="directory containing rollout JSONL files (default: <codex-home>/sessions)")
     parser.add_argument("--apply", action="store_true", help="insert only missing thread rows")
-    parser.add_argument("--source-state", type=Path, help="read-only state_5.sqlite copied from the source Windows machine")
-    parser.add_argument("--source-history", type=Path, help="read-only thread_history_1.sqlite copied from the source Windows machine")
+    parser.add_argument("--source-state", type=Path, help="read-only state_5.sqlite copied from the source machine")
+    parser.add_argument("--source-history", type=Path, help="read-only thread_history_1.sqlite copied from the source machine")
     parser.add_argument("--i-understand-this-is-unsupported", action="store_true",
                         help="required together with --apply")
     args = parser.parse_args()
