@@ -8,3 +8,11 @@ __pycache__/
 sessions/
 migration-backups/
 windows-export/
+
+# Local ChatGPT Work exports and project backups
+CodexWorkExport/
+archived_sessions/
+.chatgpt-projects/
+work-project-links.json
+rollout-*.jsonl*
+project-restore-*/

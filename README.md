@@ -7,6 +7,10 @@ Import local Codex Desktop chat history from one computer into another computer'
 > [!WARNING]
 > This is an unofficial community tool. Codex Desktop's local database is not a documented import format. The application refuses to run when the source and target schemas differ. Start with Preview mode and keep backups.
 
+## ChatGPT Work on Windows
+
+For local Work chats, use the [three-step Windows guide](WORK-MIGRATION.md) to export, preview, and restore transcripts and project assignments. The rest of this README covers the original Codex Desktop workflow.
+
 ## Why copying session files alone is not enough
 
 Codex Desktop stores a local chat in two places:
@@ -38,7 +42,7 @@ No packages are required: the application uses only Python's standard library.
 Open a terminal on the target computer, then run:
 
 ```sh
-git clone https://github.com/gvishaal7/codexchatmigration.git
+git clone https://github.com/SwaroopKamble07/codexchatmigration.git
 cd codexchatmigration
 python3 --version
 ```

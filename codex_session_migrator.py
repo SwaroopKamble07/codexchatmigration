@@ -22,6 +22,7 @@ import sqlite3
 import subprocess
 import sys
 import time
+from contextlib import closing
 from dataclasses import dataclass
 from typing import Any
 
@@ -204,7 +205,7 @@ def expected_history_schema(conn: sqlite3.Connection) -> None:
 def readonly_connection(path: Path) -> sqlite3.Connection:
     # immutable=1 prevents SQLite from creating journal sidecars beside the
     # source copies while they are used only as migration input.
-    return sqlite3.connect(f"file:{path.resolve()}?mode=ro&immutable=1", uri=True)
+    return sqlite3.connect(path.resolve().as_uri() + "?mode=ro&immutable=1", uri=True)
 
 
 def table_columns(conn: sqlite3.Connection, table: str) -> list[str]:
@@ -224,9 +225,10 @@ def source_snapshot(state_path: Path, history_path: Path, target_state_path: Pat
         raise MigrationError("both --source-state and --source-history must name readable SQLite files")
     ids = tuple(r.session_id for r in rollouts)
     marks = ",".join("?" for _ in ids)
-    with readonly_connection(state_path) as source_state, readonly_connection(history_path) as source_history, \
-         readonly_connection(target_state_path) as target_state, \
-         readonly_connection(target_history_path) as target_history:
+    with closing(readonly_connection(state_path)) as source_state, \
+         closing(readonly_connection(history_path)) as source_history, \
+         closing(readonly_connection(target_state_path)) as target_state, \
+         closing(readonly_connection(target_history_path)) as target_history:
         expected_schema(source_state)
         expected_history_schema(source_history)
         expected_schema(target_state)
@@ -299,7 +301,7 @@ def backup(codex_home: Path, db_paths: list[Path]) -> Path:
 
 
 def plan(db_path: Path, rollouts: list[Rollout]) -> tuple[list[Rollout], list[Rollout]]:
-    with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         expected_schema(conn)
         present = existing_ids(conn, rollouts)
     return [r for r in rollouts if r.session_id not in present], [r for r in rollouts if r.session_id in present]
@@ -384,7 +386,7 @@ def main() -> int:
     source_rows, source_history = source_snapshot(args.source_state.expanduser(), args.source_history.expanduser(), db_path, history_path, proposed)
     backup_dir = apply(codex_home, db_path, history_path, proposed, source_rows, source_history)
     # Read-only postcondition check after the transaction.
-    with sqlite3.connect(f"file:{db_path}?mode=ro", uri=True) as conn:
+    with closing(sqlite3.connect(db_path.resolve().as_uri() + "?mode=ro", uri=True)) as conn:
         missing = set(r.session_id for r in proposed) - existing_ids(conn, proposed)
         expected_schema(conn)
     if missing:

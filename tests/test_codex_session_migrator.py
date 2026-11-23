@@ -6,6 +6,7 @@ import json
 import sqlite3
 import tempfile
 import unittest
+from contextlib import closing
 from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
@@ -37,7 +38,7 @@ class MigratorTests(unittest.TestCase):
 
     def create_state_database(self, path: Path, rollout_path: str | None = None) -> None:
         columns = sorted(migrator.REQUIRED_COLUMNS)
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             conn.execute("CREATE TABLE threads (" + ", ".join(f'"{column}" TEXT' for column in columns) + ")")
             if rollout_path is not None:
                 values = {column: None for column in columns}
@@ -50,7 +51,7 @@ class MigratorTests(unittest.TestCase):
                 )
 
     def create_history_database(self, path: Path, rollout_size: int | None = None) -> None:
-        with sqlite3.connect(path) as conn:
+        with closing(sqlite3.connect(path)) as conn, conn:
             for table in migrator.HISTORY_TABLES:
                 if table == "thread_history_projection_state":
                     conn.execute(
