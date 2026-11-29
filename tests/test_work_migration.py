@@ -367,6 +367,10 @@ class WorkMigrationTests(unittest.TestCase):
         copied.write_bytes(data + b"!")
         with self.assertRaisesRegex(chats.MigrationError, "Export file missing or changed"):
             self.invoke("apply")
+        copied.write_bytes(data)
+        (self.export / outputs.MANIFEST).unlink()
+        with self.assertRaisesRegex(chats.MigrationError, "Missing file manifest"):
+            self.invoke("apply")
         self.assertEqual(self.snapshot(), before)
 
     def test_missing_source_and_new_workspace_setting(self):

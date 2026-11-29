@@ -192,6 +192,8 @@ def load_manifest(bundle: Path) -> dict | None:
     path = bundle / MANIFEST
     files.check_path(path)
     if not path.is_file():
+        if path.exists() or (bundle / PAYLOAD).exists():
+            raise chats.MigrationError(f"Missing file manifest. Recopy the whole export: {path}")
         return None
     manifest = json.loads(path.read_text(encoding="utf-8-sig"))
     if not isinstance(manifest, dict) or type(manifest.get("version")) is not int or manifest["version"] != 1:
@@ -278,7 +280,7 @@ def plan_files(args, home, bundle, manifest):
             reference_paths[thread].append(folder_path(value))
 
     transfers, candidates = [], []
-    print("\nLocal files", flush=True)
+    print(f"\nLocal files\nDated Work folders will use {workspace} unless remapped.", flush=True)
     for index, entry in enumerate(manifest["folders"]):
         original = files.absolute_path(entry["source"])
         target = files.remap(original, explicit, defaults)
