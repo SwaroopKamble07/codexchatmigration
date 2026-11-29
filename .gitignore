@@ -16,3 +16,7 @@ archived_sessions/
 work-project-links.json
 rollout-*.jsonl*
 project-restore-*/
+CodexWorkOutputs/
+work-folders/
+work-outputs.json
+.work-export-*/

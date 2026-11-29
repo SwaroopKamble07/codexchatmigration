@@ -9,7 +9,17 @@ Import local Codex Desktop chat history from one computer into another computer'
 
 ## ChatGPT Work on Windows
 
-For local Work chats, use the [three-step Windows guide](WORK-MIGRATION.md) to export, preview, and restore transcripts and project assignments. The rest of this README covers the original Codex Desktop workflow.
+The guided Windows migration moves local Work chats, local project assignments, and generated files. Run it on both PCs from the downloaded or cloned fork.
+
+~~~powershell
+py -3 .\work_migration.py
+~~~
+
+1. **Export** on the old PC.
+2. **Transfer** the whole export folder.
+3. **Restore** on the new PC. Review the preview before applying.
+
+If the chats are already on the new PC, select **Repair files for chats already imported**. See the [Windows guide](WORK-MIGRATION.md) for setup, optional project files, and username changes.
 
 ## Why copying session files alone is not enough
 

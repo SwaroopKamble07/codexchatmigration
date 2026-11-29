@@ -9,7 +9,8 @@ import sqlite3
 import sys
 import tempfile
 
-from codex_work_chat_migrator import MigrationError, ensure_app_closed
+from codex_work_chat_migrator import ACTIVE_WORK, MigrationError, ensure_app_closed
+import work_files
 
 PROJECTS = "local-projects"
 HOSTS = "app-server-project-id-by-legacy-project-id-by-host"
@@ -34,7 +35,10 @@ def connect(path, writable=False):
 
 
 def normalized(path):
-    return os.path.normcase(os.path.normpath(path))
+    value = os.fspath(path)
+    if value.startswith("local:"):
+        return "local:" + normalized(value[6:])
+    return os.path.normcase(os.path.normpath(work_files.local_path(value)))
 
 
 def root_set(paths):
@@ -88,26 +92,28 @@ def find_project(key, row, roots, settings, projects, aliases, host):
 
 def plan(args, db, state, export, source_db, *, planned_ids=(), bundled_roots=()):
     old_projects, old_aliases = catalog(source_db)
-    old_hosts = [(Path(k[6:]), v) for k, v in export[HOSTS].items() if k.startswith("local:")]
+    old_hosts = [(work_files.absolute_path(k[6:]), v) for k, v in export[HOSTS].items() if k.startswith("local:")]
     if len(old_hosts) != 1 or not old_hosts[0][0].is_absolute():
         raise ValueError("expected one local Windows profile in the project export")
     old_home, old_map = old_hosts[0]
-    old_profile = Path(export.get(SOURCE_PROFILE, old_home.parent))
+    old_profile = work_files.absolute_path(export.get(SOURCE_PROFILE, old_home.parent))
     available_roots = root_set(bundled_roots)
-    source_ids = {r[0] for r in source_db.execute(
-        "SELECT id FROM threads WHERE archived=0 AND source='vscode' "
-        "AND thread_source='user' AND originator='codex_work_desktop'")}
+    source_ids = {r[0] for r in source_db.execute(f"SELECT id FROM threads WHERE {ACTIVE_WORK}")}
     target_ids = {r[0] for r in db.execute("SELECT id FROM threads WHERE archived=0")}
     target_ids.update(planned_ids)
     projects, aliases = catalog(db)
     position = db.execute("SELECT COALESCE(MAX(position),-1)+1 FROM projects").fetchone()[0]
-    overrides = {normalized(old): Path(new).resolve() for old, new in args.map_root}
+    overrides = work_files.root_mappings(args.map_root)
+    defaults = [(old_home, args.target_home), (old_profile, args.target_profile)]
+    workspace_mapping = getattr(args, "workspace_mapping", None)
+    if workspace_mapping:
+        defaults.extend(work_files.root_mappings([workspace_mapping]))
     target_projects = state.setdefault(PROJECTS, {})
     hosts = state.setdefault(HOSTS, {})
     host_key = f"local:{args.target_home}"
     host_key = next((key for key in hosts if normalized(key) == normalized(host_key)), host_key)
     host = hosts.setdefault(host_key, {})
-    mapping, new_projects, new_aliases = {}, [], []
+    mapping, new_projects, new_aliases, root_mappings = {}, [], [], {}
     new_sidebar = 0
     for key, project in export[PROJECTS].items():
         name = project["name"]
@@ -117,18 +123,9 @@ def plan(args, db, state, export, source_db, *, planned_ids=(), bundled_roots=()
         if (key.startswith("g-p-") or backing(original)) and not args.same_chatgpt_account:
             print(f"SKIP {name}: use --same-chatgpt-account if signed into the original account.")
             continue
-        roots = []
-        for path in project["rootPaths"]:
-            root = Path(path)
-            if normalized(path) in overrides:
-                root = overrides[normalized(path)]
-            elif root.is_relative_to(old_home):
-                root = args.target_home / root.relative_to(old_home)
-            elif root.is_relative_to(old_profile):
-                root = args.target_profile / root.relative_to(old_profile)
-            if not root.is_absolute():
-                raise ValueError(f"expected an absolute project folder for {name}")
-            roots.append(str(root))
+        old_roots = [work_files.absolute_path(path) for path in project["rootPaths"]]
+        roots = [str(work_files.remap(root, overrides, defaults)) for root in old_roots]
+        mapped_roots = roots.copy()
         try:
             pid, target_key, roots = find_project(key, original, roots, target_projects,
                                                  projects, aliases, host)
@@ -168,6 +165,10 @@ def plan(args, db, state, export, source_db, *, planned_ids=(), bundled_roots=()
             print(f"FOUND   {name}")
         host[target_key] = pid
         mapping[key] = target_key
+        root_mappings[key] = [
+            (old, new) for old, new in zip(old_roots, mapped_roots)
+            if normalized(new) in root_set(roots)
+        ]
 
     order = state.setdefault(ORDER, [])
     for old_key in export.get(ORDER, []):
@@ -193,6 +194,11 @@ def plan(args, db, state, export, source_db, *, planned_ids=(), bundled_roots=()
                 counts["existing target assignment kept"] += 1
         else:
             links[thread] = dict(link, projectId=key)
+            cwd = link.get("cwd")
+            if isinstance(cwd, str):
+                mapped = work_files.mapped_path(cwd, root_mappings[link["projectId"]])
+                if normalized(mapped) in available_roots or mapped.is_dir():
+                    links[thread]["cwd"] = str(mapped)
             membership[thread] = "local"
             grouped[thread] = key
             counts["new"] += 1

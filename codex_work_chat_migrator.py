@@ -33,6 +33,7 @@ HISTORY_TABLES = (
     "thread_turns", "thread_items", "thread_realtime_items",
     "thread_history_projection_state",
 )
+ACTIVE_WORK = "archived=0 AND originator='codex_work_desktop' AND thread_source='user' AND source='vscode'"
 UUID = r"[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}"
 ROLLOUT_PATTERN = re.compile(
     rf"rollout-(\d{{4}})-(\d{{2}})-(\d{{2}})T\d{{2}}-\d{{2}}-\d{{2}}-"
@@ -53,6 +54,10 @@ class Rollout:
     date: tuple[str, str, str]
     thread_id: str
     rollout_id: str
+
+    @property
+    def compressed(self) -> bool:
+        return self.path.suffix.casefold() == ".zst"
 
     def logical_target(self, home: Path) -> Path:
         folder = home / self.directory
@@ -131,9 +136,14 @@ def parse_rollout(path: Path, directory: str) -> Rollout | None:
     if not match:
         return None
     year, month, day, thread_id, rollout_id = match.groups()
-    name = path.name.removesuffix(".zst")
+    name = rollout_basename(path.name)
     return Rollout(path, name, directory, (year, month, day), thread_id.lower(),
                    (rollout_id or thread_id).lower())
+
+
+def rollout_basename(path: str) -> str:
+    name = PureWindowsPath(path).name
+    return name[:-4] if name.casefold().endswith(".zst") else name
 
 
 def inventory(sessions: Path) -> dict[str, Rollout]:
@@ -147,9 +157,9 @@ def inventory(sessions: Path) -> dict[str, Rollout]:
                 continue
             key = rollout.name.casefold()
             previous = files.get(key)
-            if previous and (path.suffix == previous.path.suffix):
+            if previous and rollout.compressed == previous.compressed:
                 raise MigrationError(f"More than one copy of {path.name} is in the export.")
-            if not previous or path.suffix == ".jsonl":
+            if not previous or not rollout.compressed:
                 files[key] = rollout
     return files
 
@@ -167,7 +177,7 @@ def compressed_opener():
 
 
 def inspect_rollout(rollout: Rollout, open_compressed) -> Inspected:
-    opener = open_compressed if rollout.path.suffix == ".zst" else open
+    opener = open_compressed if rollout.compressed else open
     if opener is None:
         raise MigrationError("Install Zstandard support with: py -3 -m pip install zstandard")
     try:
@@ -257,7 +267,7 @@ def stage_files(
             if inspect_rollout(target, open_compressed).digest != inspected[rollout].digest:
                 raise MigrationError(f"The target already has different bytes for {rollout.name}.")
             continue
-        dest = compressed if rollout.path.suffix == ".zst" else logical
+        dest = compressed if rollout.compressed else logical
         temp = staging / dest.name
         shutil.copyfile(rollout.path, temp)
         staged = parse_rollout(temp, rollout.directory)
@@ -411,13 +421,13 @@ def main(argv=None, *, planned_ids=None) -> int:
     if args.apply:
         ensure_app_closed()
     files = inventory(args.session_dir.expanduser().resolve())
-    print(f"Found {sum(r.path.suffix == '.zst' for r in files.values())} compressed "
-          f"and {sum(r.path.suffix == '.jsonl' for r in files.values())} plain original rollouts.", flush=True)
+    compressed = sum(r.compressed for r in files.values())
+    print(f"Found {compressed} compressed and {len(files) - compressed} plain original rollouts.", flush=True)
     by_id: dict[str, list[Rollout]] = {}
     for rollout in files.values():
         by_id.setdefault(rollout.rollout_id, []).append(rollout)
     open_compressed = compressed_opener()
-    if open_compressed is None and any(rollout.path.suffix == ".zst" for rollout in files.values()):
+    if open_compressed is None and compressed:
         raise MigrationError("Install Zstandard support with: py -3 -m pip install zstandard")
     with (
         closing(connect(args.source_state)) as source,
@@ -433,11 +443,7 @@ def main(argv=None, *, planned_ids=None) -> int:
             raise MigrationError("Point the source options at the export copies on the new PC.")
         columns = {"threads": compatible_columns(source, target, "threads")}
         columns.update({table: compatible_columns(history, target_history, table) for table in HISTORY_TABLES})
-        work = source.execute("""
-            SELECT * FROM threads WHERE archived=0 AND originator='codex_work_desktop'
-                AND thread_source='user' AND source='vscode'
-            ORDER BY updated_at DESC, id
-        """).fetchall()
+        work = source.execute(f"SELECT * FROM threads WHERE {ACTIVE_WORK} ORDER BY updated_at DESC, id").fetchall()
         existing = {row["id"] for row in target.execute("SELECT id FROM threads")}
         projections = {
             row["thread_id"].casefold(): (row["next_rollout_byte_offset"], row["next_rollout_ordinal"])
@@ -451,7 +457,7 @@ def main(argv=None, *, planned_ids=None) -> int:
             if thread_id in existing:
                 count["already present"] += 1
                 continue
-            name = PureWindowsPath(row["rollout_path"]).name.removesuffix(".zst")
+            name = rollout_basename(row["rollout_path"])
             rollout = files.get(name.casefold())
             if not rollout or rollout.thread_id != thread_id.casefold():
                 print(f"SKIP {thread_id}  Original rollout is missing from the export.")
@@ -464,11 +470,11 @@ def main(argv=None, *, planned_ids=None) -> int:
                 count["failed validation"] += 1
                 continue
             chats.append(ImportChat(dict(row), lineage))
-            count["compressed" if rollout.path.suffix == ".zst" else "plain"] += 1
+            count["compressed" if rollout.compressed else "plain"] += 1
         print(f"Work chats in source: {len(work)}. Already present: {count['already present']}.")
         print(f"Ready to import: {len(chats)} ({count['compressed']} compressed, {count['plain']} plain). "
               f"Missing original: {count['missing']}. Failed validation: {count['failed validation']}.")
-        eligible = [chat for chat in chats if chat.rollout.path.suffix == ".zst"] if args.compressed_only else chats
+        eligible = [chat for chat in chats if chat.rollout.compressed] if args.compressed_only else chats
         selected = eligible[:args.limit]
         if "attached_thread_parent_id" not in columns["threads"]:
             linked_count = sum(bool(chat.state.get("attached_thread_parent_id")) for chat in selected)

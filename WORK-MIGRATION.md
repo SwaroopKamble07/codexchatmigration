@@ -1,48 +1,102 @@
-# Move ChatGPT Work chats between Windows PCs
+# Move ChatGPT Work between Windows PCs
 
-Use this workflow for local ChatGPT Work chats. It reads plain and Zstandard-compressed transcripts and restores available project folders and saved chat assignments. The original [Codex Desktop workflow](README.md) is also available.
+The guided migration moves local Work chats, available project assignments, and saved files. Use this fork on both PCs. Install [Python 3.14 or later](https://www.python.org/downloads/windows/) for built-in support for compressed chats. With Python 3.9–3.13, run `py -3 -m pip install zstandard` on the new PC before restoring chats.
 
-This is an unofficial migration tool. Both PCs should run compatible versions of the desktop app. Install Python 3.9 or later on both PCs. Python 3.14 includes Zstandard support. If the new PC uses Python 3.9–3.13, run `py -3 -m pip install zstandard` there before previewing compressed chats.
-
-Get this fork on both PCs with **Code → Download ZIP** or Git, and open PowerShell in the extracted or cloned folder.
-
-## 1. Export on the old PC
-
-Fully quit ChatGPT and Codex, including any running Codex CLI processes. Run:
+Download the fork with **Code → Download ZIP**, extract it, and open PowerShell in the extracted folder. Run the same command on either PC to open the menu.
 
 ~~~powershell
-py -3 .\work_migration.py export "$env:USERPROFILE\CodexWorkExport"
+py -3 .\work_migration.py
 ~~~
 
-Choose a new folder. The export includes SQLite snapshots, original transcripts, saved project assignments, and any existing app-managed ChatGPT project folders referenced by those assignments or project records. Keep this folder private. It contains your conversations and may contain project files.
+## Export
 
-## 2. Transfer and preview on the new PC
+Fully quit ChatGPT and Codex on the old PC, including any Codex terminal sessions. Select **Export from this PC**. Press Enter to use `CodexWorkExport` in your Windows user folder, or enter a new location.
 
-Copy the **whole** `CodexWorkExport` folder to the new PC, including its `.chatgpt-projects` subfolder when present. If you haven't used the desktop app on the new PC, open ChatGPT Work once to initialize its local databases. Run:
+The export includes both kinds of transcripts, local Work project settings, the dated folders under `DocumentsCodex` that belong to your chats, and available app-managed ChatGPT project folders. The menu also lets you select named local projects whose files you want to copy.
+
+## Transfer
+
+Copy the **whole** `CodexWorkExport` folder to the new PC. Next, copy or sync any named project folders you left out of the export. Use private storage for the transfer. The export can contain your conversations, filenames, and project work.
+
+## Restore
+
+Open ChatGPT Work once on the new PC to create its databases, then quit ChatGPT and Codex. Start the migration menu and select **Restore on this PC**. Enter the copied folder and review the preview. The tool finds the current Windows profile and maps old working folders to it. Confirm once to apply.
+
+After the restore, open Work and check **Recents** and **Projects**. The tool prints the local folders that contain your files and the locations of any backups. Keep your export and backups until you have checked the result.
+
+## Repair outputs for chats already imported
+
+1. On the old PC, quit ChatGPT and Codex. Start the menu, select **Repair files for chats already imported**, then **Export files from the old PC**.
+2. Copy the resulting `CodexWorkOutputs` folder to the new PC.
+3. On the new PC, select **Repair files for chats already imported**, then **Restore files on this PC**. Review the new folder paths and confirm the restore. This workflow copies files and reconnects matching chat paths without reimporting transcript history.
+
+The files-only export works as a supplement to older migrations. If you already copied the dated workspace folders, the preview counts identical files and reconnects paths where it can. For a workspace with differing target files or one in use by another target chat, use the existing copy or choose a fresh location with `--map-root`.
+
+## Troubleshooting
+
+| Preview result | What to do |
+| --- | --- |
+| A local project folder is unavailable | Copy or sync that project to the printed path, export it with `--include-project`, or map its current location. |
+| A dated folder is missing from the source | Recover the folder on the old PC and make a new files-only export. If the original used a different base folder, specify it with `--workspace-root`. |
+| A transferred file is missing or changed | Recopy the entire export before applying. |
+| A link or reparse point blocks a copy | Make the files available in an ordinary local folder and use `--workspace-root` or copy them separately. |
+| A database schema differs | Update both apps to compatible versions and make a fresh export. |
+| A ChatGPT project or output setting is skipped | Restore account-scoped settings only when both PCs use the same account and workspace. The app’s settings layout can differ by version. |
+| The chats are visible and the Outputs panel is empty | Open the printed folder in File Explorer and look in its `outputs` subfolder. A desktop build may display older file links or output settings differently. |
+
+The importer migrates active, user-started local Work chats. The project restorer uses saved assignments for chats present on the target. Library files can be opened in ChatGPT under the relevant account. Use the [original Codex Desktop workflow](README.md) for the separate Codex migration.
+
+### Open a historical link with the old username
+
+A link already written in a message can contain the old absolute path. If the file opens in File Explorer at its new location, a Windows directory junction can provide the old path for that one Work workspace tree. Use this optional step only for a vacant former profile path on the new PC. A junction requires a local Windows volume that supports it.
+
+In PowerShell on the **new** PC, replace `OldWindowsName` and set `$newWork` to the restored base folder shown in the preview. The checks stop if the old name belongs to a Windows user on this PC or already has a folder there. Use an elevated PowerShell window if Windows denies access to create the parent under `C:Users`.
 
 ~~~powershell
-$exportFolder = "$env:USERPROFILE\CodexWorkExport"
-py -3 .\work_migration.py preview $exportFolder --same-chatgpt-account
+$oldProfile = 'C:\Users\OldWindowsName'
+$oldWork = Join-Path $oldProfile 'Documents\Codex'
+$newWork = Join-Path $env:USERPROFILE 'Documents\Codex'
+
+if (-not (Test-Path -LiteralPath $newWork -PathType Container)) {
+    throw "Restored folder is missing at $newWork"
+}
+$existingProfile = Get-CimInstance -ClassName Win32_UserProfile -ErrorAction Stop |
+    Where-Object { $_.LocalPath -eq $oldProfile }
+if ($existingProfile -or (Get-Item -LiteralPath $oldProfile -Force -ErrorAction SilentlyContinue)) {
+    throw "A user or folder already uses $oldProfile"
+}
+New-Item -ItemType Directory -Path (Split-Path -Parent $oldWork) -ErrorAction Stop | Out-Null
+New-Item -ItemType Junction -Path $oldWork -Value $newWork -ErrorAction Stop
 ~~~
 
-Use `--same-chatgpt-account` only if both PCs use the same ChatGPT account and workspace. Leave it out to skip ChatGPT-linked project entries.
+Test the old path in File Explorer first. The junction makes the files reachable at that path. In-app rendering still depends on the desktop app. See [Microsoft's PowerShell reference](https://learn.microsoft.com/en-us/powershell/module/microsoft.powershell.management/new-item).
 
-Preview lists chats ready to import, chats already present, and project assignments that can be restored. For a missing **local project folder**, copy or sync it to the path shown, or supply the existing location with `--map-root "OLD_FOLDER" "NEW_FOLDER"`. Use the same path mappings in preview and apply. App-managed project folders included in the export are copied during apply if their target folders are missing.
+## Command-line options
 
-## 3. Apply and check the result
-
-Fully quit ChatGPT and Codex on the new PC. When the preview looks right, run this with the same options:
+The menu uses the same commands as the scriptable interface.
 
 ~~~powershell
-py -3 .\work_migration.py apply $exportFolder --same-chatgpt-account
+$bundle = "$env:USERPROFILE\CodexWorkExport"
+py -3 .\work_migration.py export $bundle
+py -3 .\work_migration.py preview $bundle --same-chatgpt-account
+py -3 .\work_migration.py apply $bundle --same-chatgpt-account
 ~~~
 
-The script prints the backup locations before editing the target databases and settings. Reopen ChatGPT Work and check **Recents** and **Projects**. Keep the export and backups until you've checked that the migrated chats open.
+Use `--same-chatgpt-account` only for the same account and workspace on both PCs. Use the same mappings and account option in preview and apply.
 
-## Scope and troubleshooting
+| Option | Purpose |
+| --- | --- |
+| `--outputs-only` | Export just files and matching chat path metadata, or restore files from a full export without importing chats and project assignments. |
+| `--include-project "NAME_OR_ID"` | Include the files for a named local project at export. Repeat for each project you want. |
+| `--workspace-root "PATH"` | Use a different base for dated Work folders. Set it on export for the old location or on restore for the desired new base. |
+| `--map-root "OLD_FOLDER" "NEW_FOLDER"` | Map an old project or workspace folder and its descendants to a new location. You can repeat this option. The most specific explicit match takes priority. |
+| `--chats-only` | Skip project settings and local files. |
+| `--codex-home "PATH"` | Use a custom Codex data folder. The scripts also honor `CODEX_HOME`. |
 
-- The chat importer handles active, user-started local Work chats. Archived transcripts can be used to supply history for an active chat. The project restorer uses saved assignments for chats present on the new PC. Chats with missing transcripts or unsupported history stay listed as skipped.
-- Existing chats and project assignments on the new PC are preserved. If some projects are unavailable, you can fix the paths and rerun the same command. Imported rollouts are stored in the target Codex data folder.
-- Use `--chats-only` to export or import chats without project settings and project files. Use `--codex-home "PATH"` if your app uses a custom location. Run `py -3 .\work_migration.py preview --help` for the available options.
-- If the preview reports a schema mismatch, update the apps to compatible builds and create a fresh export. The tool supports some optional column differences and checks that the required schema is compatible.
-- If you already have an export, the individual scripts can be run directly. See `py -3 .\codex_work_chat_migrator.py --help` and `py -3 .\work_project_restorer.py --help`.
+For a standalone repair export, run this on the old PC.
+
+~~~powershell
+py -3 .\work_migration.py export "$env:USERPROFILE\CodexWorkOutputs" --outputs-only
+~~~
+
+On the new PC, `preview` and `apply` recognize a files-only export automatically. To see all options, run `py -3 .work_migration.py --help`.
