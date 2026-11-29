@@ -9,17 +9,19 @@ Import local Codex Desktop chat history from one computer into another computer'
 
 ## ChatGPT Work on Windows
 
-The guided Windows migration moves local Work chats, local project assignments, and generated files. Run it on both PCs from the downloaded or cloned fork.
+Use the guided menu to move local Work chats, project assignments, and generated files. The sending PC is whichever computer has the data you want to move. Open PowerShell in the downloaded or cloned repository on both PCs.
 
 ~~~powershell
 py -3 .\work_migration.py
 ~~~
 
-1. **Export** on the old PC.
-2. **Transfer** the whole export folder.
-3. **Restore** on the new PC. Review the preview before applying.
+1. **Export.** Fully quit ChatGPT and Codex on the sending PC. Select **Export from this PC**. Press Enter at the project prompt to leave named local project files out, or select the folders to bundle.
+2. **Transfer.** Wait for `Copy this whole folder to the new PC`, then copy the entire export folder. The default is `C:\Users\<username>\CodexWorkExport`. Copy or sync any named local projects you left out to their matching locations on the receiving PC.
+3. **Restore.** Open Work once on the receiving PC to initialize its databases, then fully quit the app. Select **Restore on this PC**, enter the copied folder, and review the preview before applying. The importer adds missing chat IDs. It skips IDs already on the receiving PC.
 
-If the chats are already on the new PC, select **Repair files for chats already imported**. See the [Windows guide](WORK-MIGRATION.md) for setup, optional project files, and username changes.
+**Files for chats already on the receiving PC.** Select **Repair files for chats already imported**. Export on the sending PC, transfer `CodexWorkOutputs` from that PC’s user folder, then restore the files on the receiving PC.
+
+**If export pauses after the transcript count.** The tool can spend time copying and hashing files without printing another line. Check the temporary export from a second PowerShell window, which can be in any folder. See [how to check export progress](WORK-MIGRATION.md#export-pauses-after-the-transcript-count) and the [Windows guide](WORK-MIGRATION.md) for setup and path mapping.
 
 ## Why copying session files alone is not enough
 

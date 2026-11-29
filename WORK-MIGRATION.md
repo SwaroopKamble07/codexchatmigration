@@ -1,6 +1,6 @@
 # Move ChatGPT Work between Windows PCs
 
-The guided migration moves local Work chats, available project assignments, and saved files. Use this fork on both PCs. Install [Python 3.14 or later](https://www.python.org/downloads/windows/) for built-in support for compressed chats. With Python 3.9–3.13, run `py -3 -m pip install zstandard` on the new PC before restoring chats.
+The guided migration moves local Work chats, available project assignments, and saved files. Use this fork on both PCs. The guide’s old PC is the sender, and the new PC is the receiver, regardless of which computer is newer. Install [Python 3.14 or later](https://www.python.org/downloads/windows/) for built-in support for compressed chats. With Python 3.9–3.13, run `py -3 -m pip install zstandard` on the new PC before restoring chats.
 
 Download the fork with **Code → Download ZIP**, extract it, and open PowerShell in the extracted folder. Run the same command on either PC to open the menu.
 
@@ -12,7 +12,7 @@ py -3 .\work_migration.py
 
 Fully quit ChatGPT and Codex on the old PC, including any Codex terminal sessions. Select **Export from this PC**. Press Enter to use `CodexWorkExport` in your Windows user folder, or enter a new location.
 
-The export includes both kinds of transcripts, local Work project settings, the dated folders under `DocumentsCodex` that belong to your chats, and available app-managed ChatGPT project folders. The menu also lets you select named local projects whose files you want to copy.
+The export includes both kinds of transcripts, local Work project settings, the dated folders under `Documents\Codex` that belong to your chats, and available app-managed ChatGPT project folders. The menu also lets you select named local projects whose files you want to copy.
 
 ## Transfer
 
@@ -46,11 +46,30 @@ The files-only export works as a supplement to older migrations. If you already 
 
 The importer migrates active, user-started local Work chats. The project restorer uses saved assignments for chats present on the target. Library files can be opened in ChatGPT under the relevant account. Use the [original Codex Desktop workflow](README.md) for the separate Codex migration.
 
+### Export pauses after the transcript count
+
+`Exported … transcript files.` means the transcript copy is complete. The tool then copies and hashes Work files and any project folders you selected. Large projects can take time without printing another line.
+
+Leave the export running. In a second PowerShell window, run this twice about 30 seconds apart. The window can be in any folder. For a custom export destination, set `$exportParent` to the parent folder of that destination.
+
+~~~powershell
+$exportParent = $env:USERPROFILE
+$stage = Get-ChildItem -LiteralPath $exportParent -Force -Directory -Filter '.work-export-*' |
+    Sort-Object CreationTime -Descending | Select-Object -First 1
+
+if ($stage) {
+    Get-ChildItem -LiteralPath (Join-Path $stage.FullName 'export') -Recurse -File -Force |
+        Measure-Object -Property Length -Sum
+}
+~~~
+
+If **Count** or **Sum** increases, let the export finish. The console prints `Copy this whole folder to the new PC` when it finishes. If the counts stay flat for several minutes and Python has no CPU or disk activity in Task Manager, press **Ctrl+C** in the original window. Once the PowerShell prompt returns, rerun the tool from the repository folder and press Enter at the project prompt. Use the default export path if it is available, or choose a new folder. The export still includes chat history, project assignments, and dated Work files. Copy or sync the omitted named project folders separately.
+
 ### Open a historical link with the old username
 
 A link already written in a message can contain the old absolute path. If the file opens in File Explorer at its new location, a Windows directory junction can provide the old path for that one Work workspace tree. Use this optional step only for a vacant former profile path on the new PC. A junction requires a local Windows volume that supports it.
 
-In PowerShell on the **new** PC, replace `OldWindowsName` and set `$newWork` to the restored base folder shown in the preview. The checks stop if the old name belongs to a Windows user on this PC or already has a folder there. Use an elevated PowerShell window if Windows denies access to create the parent under `C:Users`.
+In PowerShell on the **new** PC, replace `OldWindowsName` and set `$newWork` to the restored base folder shown in the preview. The checks stop if the old name belongs to a Windows user on this PC or already has a folder there. Use an elevated PowerShell window if Windows denies access to create the parent under `C:\Users`.
 
 ~~~powershell
 $oldProfile = 'C:\Users\OldWindowsName'
@@ -99,4 +118,4 @@ For a standalone repair export, run this on the old PC.
 py -3 .\work_migration.py export "$env:USERPROFILE\CodexWorkOutputs" --outputs-only
 ~~~
 
-On the new PC, `preview` and `apply` recognize a files-only export automatically. To see all options, run `py -3 .work_migration.py --help`.
+On the new PC, `preview` and `apply` recognize a files-only export automatically. To see all options, run `py -3 .\work_migration.py --help`.
