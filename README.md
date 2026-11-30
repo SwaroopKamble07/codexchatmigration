@@ -21,6 +21,8 @@ py -3 .\work_migration.py
 
 **Files for chats already on the receiving PC.** Select **Repair files for chats already imported**. Export on the sending PC, transfer `CodexWorkOutputs` from that PC’s user folder, then restore the files on the receiving PC.
 
+**After a successful Work restore.** Open a few restored chats and files on the receiving PC. Once you’ve verified them, you can delete the copied `CodexWorkExport` or `CodexWorkOutputs` folder. The guided tool keeps the restored data in the receiving PC’s Codex and Work folders. For `codex_session_migrator.py`, [keep the export in place](#3-store-the-export-permanently-on-the-target) because the imported chats read their transcripts from it.
+
 **If export pauses after the transcript count.** The tool can spend time copying and hashing files without printing another line. Check the temporary export from a second PowerShell window, which can be in any folder. See [how to check export progress](WORK-MIGRATION.md#export-pauses-after-the-transcript-count) and the [Windows guide](WORK-MIGRATION.md) for setup and path mapping.
 
 ## Why copying session files alone is not enough

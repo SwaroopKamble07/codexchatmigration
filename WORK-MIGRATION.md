@@ -22,7 +22,7 @@ Copy the **whole** `CodexWorkExport` folder to the new PC. Next, copy or sync an
 
 Open ChatGPT Work once on the new PC to create its databases, then quit ChatGPT and Codex. Start the migration menu and select **Restore on this PC**. Enter the copied folder and review the preview. The tool finds the current Windows profile and maps old working folders to it. Confirm once to apply.
 
-After the restore, open Work and check **Recents** and **Projects**. The tool prints the local folders that contain your files and the locations of any backups. Keep your export and backups until you have checked the result.
+After **Apply**, open Work and check **Recents** and **Projects**. Open a few restored chats and files. The receiving PC stores its own copies of the imported transcripts and files. Once you’ve verified the restore, you can delete the copied `CodexWorkExport` or `CodexWorkOutputs` folder. The tool prints the restored file locations and any backup locations.
 
 ## Repair outputs for chats already imported
 
