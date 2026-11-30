@@ -1,11 +1,7 @@
 # Codex Chat Migration
 
-Import local Codex Desktop chat history from one computer into another computer's Codex sidebar, without replacing the target's existing chats. Source and target can be any combination of Windows, macOS, and Linux.
-
-`codex_session_migrator.py` is a local Python application. It imports only missing sidebar/history entries from a source export and changes their transcript path to the permanent copy you keep on the target computer.
-
-> [!WARNING]
-> This is an unofficial community tool. Codex Desktop's local database is not a documented import format. The application refuses to run when the source and target schemas differ. Start with Preview mode and keep backups.
+- [ChatGPT Work on Windows](#chatgpt-work-on-windows) uses `work_migration.py` for Work chats, projects, and files.
+- [Classic Codex Desktop](#classic-codex-desktop) uses `codex_session_migrator.py` for local Codex chats on Windows, macOS, and Linux.
 
 ## ChatGPT Work on Windows
 
@@ -21,11 +17,20 @@ py -3 .\work_migration.py
 
 **Files for chats already on the receiving PC.** Select **Repair files for chats already imported**. Export on the sending PC, transfer `CodexWorkOutputs` from that PC’s user folder, then restore the files on the receiving PC.
 
-**After a successful Work restore.** Open a few restored chats and files on the receiving PC. Once you’ve verified them, you can delete the copied `CodexWorkExport` or `CodexWorkOutputs` folder. The guided tool keeps the restored data in the receiving PC’s Codex and Work folders. For `codex_session_migrator.py`, [keep the export in place](#3-store-the-export-permanently-on-the-target) because the imported chats read their transcripts from it.
+**After a successful Work restore.** Open a few restored chats and files on the receiving PC. Once you’ve verified them, you can delete the copied `CodexWorkExport` or `CodexWorkOutputs` folder. The guided tool keeps the restored data in the receiving PC’s Codex and Work folders.
 
 **If export pauses after the transcript count.** The tool can spend time copying and hashing files without printing another line. Check the temporary export from a second PowerShell window, which can be in any folder. See [how to check export progress](WORK-MIGRATION.md#export-pauses-after-the-transcript-count) and the [Windows guide](WORK-MIGRATION.md) for setup and path mapping.
 
-## Why copying session files alone is not enough
+## Classic Codex Desktop
+
+Import local Codex Desktop chat history from one computer into another computer's Codex sidebar, without replacing the target's existing chats. Source and target can be any combination of Windows, macOS, and Linux.
+
+`codex_session_migrator.py` is a local Python application. It imports only missing sidebar/history entries from a source export and changes their transcript path to the permanent copy you keep on the target computer.
+
+> [!WARNING]
+> This is an unofficial community tool. Codex Desktop's local database is not a documented import format. The application refuses to run when the source and target schemas differ. Start with Preview mode and keep backups.
+
+### Why copying session files alone is not enough
 
 Codex Desktop stores a local chat in two places:
 
@@ -34,7 +39,7 @@ Codex Desktop stores a local chat in two places:
 
 Copying only JSONL files can leave chats invisible in the target sidebar. This tool imports the matching source database records, then points them at the target transcript copy. It does not upload chats, use the network, overwrite an existing target chat, or change the source originals.
 
-## What you need
+### What you need
 
 - A source and target computer running Codex Desktop, on Windows, macOS, or Linux.
 - A complete source Codex-data export.
@@ -43,7 +48,7 @@ Copying only JSONL files can leave chats invisible in the target sidebar. This t
 
 No packages are required: the application uses only Python's standard library.
 
-## Important safety rules
+### Important safety rules
 
 - Quit ChatGPT/Codex completely before **Apply** mode.
 - Copy the source files; do not move or delete their originals.
@@ -51,7 +56,7 @@ No packages are required: the application uses only Python's standard library.
 - Do not edit the SQLite files by hand.
 - Do not use this on a managed/shared computer unless you are authorized to transfer the data.
 
-## 1. Get this project on the target computer
+### 1. Get this project on the target computer
 
 Open a terminal on the target computer, then run:
 
@@ -63,7 +68,7 @@ python3 --version
 
 On Windows, use PowerShell and replace `python3` with `py -3` if necessary. If you do not have Git, use GitHub's **Code → Download ZIP**, unzip it, then use `cd` to enter that folder.
 
-## 2. Create a safe source export
+### 2. Create a safe source export
 
 On the source computer, quit ChatGPT/Codex first. Its Codex data folder is normally:
 
@@ -91,9 +96,11 @@ thread_history_1.sqlite-shm
 
 Transfer copies with storage you trust. Transcripts can contain source code, credentials, business information, and personal information.
 
-## 3. Store the export permanently on the target
+### 3. Keep classic Codex transcripts in place
 
-Create a permanent folder such as:
+`codex_session_migrator.py` saves the transcript paths from this export to the receiving computer’s database. Keep the folder in place so your imported Codex chats can open.
+
+Choose a permanent folder like the one below.
 
 ```text
 <a permanent folder you control>/CodexMigration/source-export/
@@ -112,9 +119,7 @@ source-export/
                 └── rollout-....jsonl
 ```
 
-Do not put the export in a temporary folder you might later delete. The imported sidebar entries will point to this location.
-
-## 4. Preview first — it makes no changes
+### 4. Preview first — it makes no changes
 
 From the repository folder, run this command. Replace `<export-folder>` with the full path to the permanent export; keep the surrounding quotes. On Windows, use `py -3` instead of `python3` when needed.
 
@@ -139,7 +144,7 @@ Preview only. No files or databases were changed.
 
 If Preview reports an error, stop. Do not try Apply mode until you understand and fix it.
 
-## 5. Apply the migration
+### 5. Apply the migration
 
 1. Save your work and completely quit ChatGPT Desktop on the target. Closing a window is not enough.
 2. Run the same command with two extra flags:
@@ -168,39 +173,39 @@ During Apply mode, the tool:
 
 Do not delete the reported backup folder.
 
-## 6. Confirm the result
+### 6. Confirm the result
 
 Open ChatGPT Desktop on the target, switch to **Codex**, and check the sidebar. Open several imported chats and confirm their messages render.
 
 If a chat does not render correctly, quit the app and keep the automatic backup unchanged. Do not repeatedly run Apply mode. Capture the error text and open an issue without including private transcript content.
 
-## Troubleshooting
+### Troubleshooting
 
-### “ChatGPT is running”
+#### “ChatGPT is running”
 
 Quit it fully, then run Apply again. The tool will not write to an open database.
 
-### “source and target ... schemas differ”
+#### “source and target ... schemas differ”
 
 Your Codex versions use different local formats. This is a safety stop. Update Codex on both computers if possible, make fresh copies while both apps are closed, then Preview again. Do not bypass the check or edit databases manually.
 
-### “source state database lacks ...”
+#### “source state database lacks ...”
 
 The transcript folder and SQLite files came from different backups, or the database is older than the transcripts. Recopy the entire `sessions` folder and both databases together from the source while Codex is closed.
 
-### “rollout bytes differ from the source history projection”
+#### “rollout bytes differ from the source history projection”
 
 A JSONL transcript is incomplete, changed, or paired with the wrong database. Recopy the full export; never merge files from different backups.
 
-### Preview says “already present”
+#### Preview says “already present”
 
 The target has that same chat ID. The tool intentionally will not overwrite it. Open the existing chat before making any change.
 
-### Restore a pre-migration database
+#### Restore a pre-migration database
 
 Quit ChatGPT Desktop. The automatic backup contains the original target database files (and SQLite sidecars, when present). Keep it untouched. If you are not sure how to restore it, make a separate copy of your current target `.codex` folder and ask for help before replacing anything.
 
-## Resumed chats, limitations, and privacy
+### Resumed chats, limitations, and privacy
 
 A resumed chat can create several rollout files. The tool groups them by session ID, selects a cumulative transcript, and verifies it against the canonical source database record. If it cannot prove the relationship, it stops without writing.
 
